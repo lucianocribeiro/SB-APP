@@ -5348,14 +5348,34 @@ class Component extends DCLogic {
     return '31/12';
   }
 
+  // Claves de config que son un mapa por cliente (clientes_ficha, clientes_sistema): antes de escribir se relee la base y
+  // se aplican sólo los clientes que cambiaron respecto de `base`. Así dos personas editando clientes distintos no se pisan.
+  async configMerge(clave, base, mapa) {
+    const sb = this.sb();
+    if (!sb || !this._user) return mapa;
+    const r = await sb.from('config').select('valor').eq('clave', clave).maybeSingle();
+    if (r.error) throw r.error;
+    const remoto = r.data && r.data.valor && typeof r.data.valor === 'object' ? r.data.valor : null;
+    let final = mapa;
+    if (remoto) {
+      const b = base || {}, igual = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+      final = Object.assign({}, remoto);
+      new Set(Object.keys(b).concat(Object.keys(mapa))).forEach(k => {
+        if (igual(b[k], mapa[k])) return;
+        if (k in mapa) final[k] = mapa[k]; else delete final[k];
+      });
+    }
+    const w = await sb.from('config').upsert({ clave, valor: final, actualizado: new Date().toISOString() });
+    if (w.error) throw w.error;
+    return final;
+  }
+
   // Datos de la ficha que no están en la tabla clientes: cierre, mails, modo de prorrateo. Se guardan en config ('clientes_ficha').
   async guardarFicha(mapa) {
+    const base = this.state.cliFicha || {};
     this.setState({ cliFicha: this.lsSet('myiva.cliFicha', mapa) });
-    const sb = this.sb();
-    if (sb && this._user) {
-      const r = await sb.from('config').upsert({ clave: 'clientes_ficha', valor: mapa, actualizado: new Date().toISOString() });
-      if (r.error) throw r.error;
-    }
+    const final = await this.configMerge('clientes_ficha', base, mapa);
+    if (final !== mapa) this.setState({ cliFicha: this.lsSet('myiva.cliFicha', final) });
   }
 
   // Por defecto: Clientes → Prorrateo (cliFicha). Override sólo si en Paso 1 eligieron otro valor esta sesión.
@@ -5392,6 +5412,7 @@ class Component extends DCLogic {
     const sb = this.sb();
     if (!sb || !this._user) throw new Error('hay que estar conectado a la base para cambiar el nombre');
     const ok = (r) => { if (r && r.error) throw r.error; return r; };
+    this._renFallas = [];
     const liqs = ok(await sb.from('liquidaciones').select('id').eq('cliente', viejo)).data || [];
     for (const { id } of liqs) {
       const nid = nuevo + id.slice(viejo.length);
@@ -5401,24 +5422,34 @@ class Component extends DCLogic {
       const de = this.crudosCarpeta(id), a = this.crudosCarpeta(nid);
       if (de !== a) {
         const ls = await sb.storage.from('crudos').list(de, { limit: 1000 });
-        for (const o of (ls.data || [])) await sb.storage.from('crudos').move(de + '/' + o.name, a + '/' + o.name);
+        if (ls.error) { this._renFallas.push(de + ' (no se pudo leer la carpeta)'); continue; }
+        for (const o of (ls.data || [])) {
+          const m = await sb.storage.from('crudos').move(de + '/' + o.name, a + '/' + o.name);
+          if (m.error) this._renFallas.push(o.name);
+        }
       }
     }
     ok(await sb.from('cruces').update({ cliente: nuevo }).eq('cliente', viejo));
     ok(await sb.from('compensaciones').update({ cliente: nuevo }).eq('cliente', viejo));
     ok(await sb.from('clientes').update({ nombre: nuevo }).eq('nombre', viejo));
     // Cartera, datos fiscales, sistema y ficha (locales y en config).
-    const s = this.state, mv = (o) => { const x = Object.assign({}, o || {}); if (viejo in x) { x[nuevo] = x[viejo]; delete x[viejo]; } return x; };
+    const s = this.state, sisBase = s.cliSistema, fiBase = s.cliFicha, mv = (o) => { const x = Object.assign({}, o || {}); if (viejo in x) { x[nuevo] = x[viejo]; delete x[viejo]; } return x; };
     this.CARTERA = this.lsSet('myiva.cartera', this.CARTERA.map(([u, cs]) => [u, cs.map(c => (c === viejo ? nuevo : c))]));
     const pend = this.lsSet('myiva.cartPend', (s.cartPend || []).map(c => (c === viejo ? nuevo : c)));
     if (this._sync) Object.assign(this._sync, { cart: this.CARTERA, pend, mapa: this.cartMapa(this.CARTERA, pend) });
     const cliSistema = mv(s.cliSistema), cliFicha = mv(s.cliFicha);
     this.setState({ cartPend: pend, cartV: (s.cartV || 0) + 1, cliFiscal: this.lsSet('myiva.cliFiscal', mv(s.cliFiscal)), cliSistema: this.lsSet('myiva.cliSistema', cliSistema), cliFicha: this.lsSet('myiva.cliFicha', cliFicha), fichaCli: nuevo });
-    ok(await sb.from('config').upsert({ clave: 'clientes_sistema', valor: cliSistema, actualizado: new Date().toISOString() }));
-    ok(await sb.from('config').upsert({ clave: 'clientes_ficha', valor: cliFicha, actualizado: new Date().toISOString() }));
+    await this.configMerge('clientes_sistema', sisBase, cliSistema);
+    await this.configMerge('clientes_ficha', fiBase, cliFicha);
     await this.refrescar();
     this.compsBajar().catch(() => { });
     return liqs.length;
+  }
+
+  // Aviso para el toast si en el último renombre quedaron archivos crudos sin mover a la carpeta nueva.
+  renAviso() {
+    const f = this._renFallas || [];
+    return f.length ? ' Atención: ' + f.length + (f.length === 1 ? ' archivo crudo quedó' : ' archivos crudos quedaron') + ' en la carpeta anterior (' + f.slice(0, 3).join(', ') + (f.length > 3 ? '…' : '') + ').' : '';
   }
 
   async editarCliente() {
@@ -5454,7 +5485,7 @@ class Component extends DCLogic {
       this.setState(st => ({
         drawer: false, ncEdit: null, ncGuardando: false, fichaCli: rz,
         audExtra: [{ f: this.ahora(), u: me.short, a: renombra ? 'Cliente renombrado' : 'Ficha de cliente editada', c: rz, p: '—', r: renombra ? 'Antes: ' + viejo : 'Datos de la ficha', ip: '190.15.44.12' }].concat(st.audExtra),
-        toast: { kind: 'ok', t: 'Ficha guardada', d: (renombra ? viejo + ' ahora se llama ' + rz + (n ? ' (' + n + (n === 1 ? ' liquidación actualizada' : ' liquidaciones actualizadas') + ')' : '') + '. ' : '') + (m.fuera.length ? 'No se guardaron ' + m.fuera.join(', ') + ': no son mails válidos.' : 'Datos actualizados.') }
+        toast: { kind: 'ok', t: 'Ficha guardada', d: (renombra ? viejo + ' ahora se llama ' + rz + (n ? ' (' + n + (n === 1 ? ' liquidación actualizada' : ' liquidaciones actualizadas') + ')' : '') + '. ' : '') + (m.fuera.length ? 'No se guardaron ' + m.fuera.join(', ') + ': no son mails válidos.' : 'Datos actualizados.') + (renombra ? this.renAviso() : '') }
       }));
     } catch (e) {
       this.setState({ ncGuardando: false, toast: { kind: 'err', t: 'No se pudo guardar la ficha', d: String(e && e.message || e) + '. Volvé a intentar: lo que ya se cambió queda con el nombre nuevo.' } });
@@ -5571,7 +5602,7 @@ class Component extends DCLogic {
       this.cliCancelar(rz);
       this.setState(st => ({
         audExtra: [{ f: this.ahora(), u: me.short, a: renombra ? 'Cliente renombrado' : 'Ficha de cliente editada', c: R, p: '—', r: renombra ? 'Antes: ' + rz : 'Desde Clientes', ip: '—' }].concat(st.audExtra),
-        toast: { kind: 'ok', t: 'Cliente guardado', d: (renombra ? rz + ' ahora se llama ' + R + (n ? ' (' + n + (n === 1 ? ' liquidación actualizada' : ' liquidaciones actualizadas') + ')' : '') + '. ' : R + ': ') + 'datos actualizados.' }
+        toast: { kind: 'ok', t: 'Cliente guardado', d: (renombra ? rz + ' ahora se llama ' + R + (n ? ' (' + n + (n === 1 ? ' liquidación actualizada' : ' liquidaciones actualizadas') + ')' : '') + '. ' : R + ': ') + 'datos actualizados.' + (renombra ? this.renAviso() : '') }
       }));
     } catch (e) {
       this.cliBorrador(rz, () => ({ busy: false }));
@@ -5732,10 +5763,11 @@ class Component extends DCLogic {
       const ficha = Object.assign({}, this.state.cliFicha);
       todos.forEach(x => { ficha[x.rz] = Object.assign({}, ficha[x.rz] || {}, x.ficha); });
       await this.guardarFicha(ficha);
-      const sist = Object.assign({}, this.state.cliSistema);
+      const sisBase = this.state.cliSistema || {}, sist = Object.assign({}, sisBase);
       todos.filter(x => x.sis).forEach(x => { sist[x.rz] = x.sis; });
       this.setState({ cliSistema: this.lsSet('myiva.cliSistema', sist) });
-      ok(await sb.from('config').upsert({ clave: 'clientes_sistema', valor: sist, actualizado: new Date().toISOString() }));
+      const sisF = await this.configMerge('clientes_sistema', sisBase, sist);
+      if (sisF !== sist) this.setState({ cliSistema: this.lsSet('myiva.cliSistema', sisF) });
       const fis = Object.assign({}, this.state.cliFiscal);
       todos.forEach(x => { fis[x.rz] = Object.assign({ cuit: '—', cond: '—', per: '—' }, fis[x.rz], x.cuit ? { cuit: x.cuit } : {}, x.ficha.cond ? { cond: x.ficha.cond } : {}); });
       this.setState({ cliFiscal: this.lsSet('myiva.cliFiscal', fis) });
@@ -5753,12 +5785,13 @@ class Component extends DCLogic {
   }
 
   async guardarSistema(rz, sis, silencioso) {
-    const mapa = Object.assign({}, this.state.cliSistema || {}, { [rz]: sis });
+    const base = this.state.cliSistema || {}, mapa = Object.assign({}, base, { [rz]: sis });
     this.setState({ cliSistema: this.lsSet('myiva.cliSistema', mapa) });
-    const sb = this.sb();
-    if (sb && this._user) {
-      const r = await sb.from('config').upsert({ clave: 'clientes_sistema', valor: mapa, actualizado: new Date().toISOString() });
-      if (r.error) return this.setState({ toast: { kind: 'err', t: 'No se pudo guardar el sistema del cliente', d: r.error.message } });
+    try {
+      const final = await this.configMerge('clientes_sistema', base, mapa);
+      if (final !== mapa) this.setState({ cliSistema: this.lsSet('myiva.cliSistema', final) });
+    } catch (e) {
+      return this.setState({ toast: { kind: 'err', t: 'No se pudo guardar el sistema del cliente', d: String(e && e.message || e) } });
     }
     if (!silencioso) this.setState({ toast: { kind: 'ok', t: 'Sistema actualizado', d: rz + ' usa ' + sis + '.' } });
   }
@@ -6857,7 +6890,7 @@ class Component extends DCLogic {
   async textoPdf(bytes) {
     const P = await this.pdfLib();
     let doc;
-    try { doc = await P.getDocument({ data: bytes.slice() }).promise; } catch (e) {
+    try { doc = await P.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise; } catch (e) {
       throw new Error('No se pudo abrir el PDF' + (/password/i.test(String(e && e.name)) ? ': está protegido con contraseña.' : '.'));
     }
     const lineas = [];
@@ -6922,7 +6955,7 @@ class Component extends DCLogic {
       } catch (e) { /* texto incompleto: se reintenta con OCR abajo */ }
     }
     // PDF sin texto útil (escaneado, impreso como imagen, o texto parcial): se renderizan las páginas y se leen con OCR.
-    const P = await this.pdfLib(), doc = await P.getDocument({ data: bytes.slice() }).promise, telas = [];
+    const P = await this.pdfLib(), doc = await P.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise, telas = [];
     for (let p = 1; p <= Math.min(doc.numPages, 6); p++) {
       const pg = await doc.getPage(p), vp = pg.getViewport({ scale: 1 });
       telas.push(this.ocrCanvas(null, vp.width, vp.height, null, pg));
