@@ -560,6 +560,7 @@ input,select,textarea,button{font-family:'Open Sans',system-ui,sans-serif}
 <div style="display:inline-flex;gap:8px">
 <span onClick="{{ u.pw }}" style="font:600 12.5px 'Open Sans';color:#2F80B7;cursor:pointer">Contraseña</span>
 <span onClick="{{ u.susp }}" style="font:600 12.5px 'Open Sans';color:{{ u.suspCol }};cursor:pointer">{{ u.suspTxt }}</span>
+<span onClick="{{ u.elim }}" style="font:600 12.5px 'Open Sans';color:#7A1A14;cursor:pointer">Eliminar</span>
 </div>
 </td>
 </tr>
@@ -3175,6 +3176,32 @@ class Component extends DCLogic {
       audExtra: [{ f: this.ahora(), u: this.me().short, a: activar ? 'Usuario reactivado' : 'Usuario suspendido', c: '—', p: '—', r: u.nombre + ' · ' + u.mail, ip: '—' }].concat(st.audExtra),
       toast: { kind: 'ok', t: activar ? 'Usuario reactivado' : 'Usuario suspendido', d: u.nombre + (activar ? ' ya puede volver a entrar.' : ' ya no puede entrar ni ver datos.') }
     }));
+  }
+
+  // Eliminar: borra el usuario de Supabase Auth (y su perfil). Sólo usuarios ya suspendidos; sus clientes quedan pendientes de asignación.
+  async eliminarUsuario(u) {
+    const sb = this.sb(), s = this.state;
+    if (!sb || !this._user || s.role !== 'admin') return;
+    const pf = this.perfilDeMail(u.mail), warn = (t, d) => this.setState({ toast: { kind: 'warn', t, d } });
+    if (!pf || !pf.id) return warn('Sin cuenta en el sistema', u.nombre + ' (' + u.mail + ') no tiene un usuario creado: no hay nada que eliminar.');
+    if (pf.id === this._user.id) return warn('No podés eliminar tu propio usuario', 'Pedile a otro administrador que lo haga.');
+    if (pf.activo) return warn('Primero suspendé a ' + u.nombre, 'Sólo se pueden eliminar usuarios suspendidos. Tocá «Suspender» y después «Eliminar».');
+    const ok = window.prompt('Eliminar a ' + u.nombre + ' (' + u.mail + ') es definitivo: se borra su usuario y no se puede deshacer.\n'
+      + 'Sus clientes quedan en Pendientes de asignación. Las liquidaciones, cruces y la auditoría no se tocan.\n\n'
+      + 'Para confirmar, escribí ELIMINAR:');
+    if (ok === null) return;
+    if (String(ok).trim().toUpperCase() !== 'ELIMINAR') return warn('No se eliminó', 'Para confirmar hay que escribir ELIMINAR.');
+    const { error } = await sb.rpc('admin_eliminar_usuario', { p_email: pf.email });
+    if (error) {
+      const m = String(error.message || error);
+      return this.setState({ toast: { kind: 'err', t: 'No se pudo eliminar a ' + u.nombre, d: /admin_eliminar_usuario|does not exist|schema cache/i.test(m) ? 'Falta correr en Supabase el SQL supabase/admin_eliminar_usuario.sql.' : m } });
+    }
+    this._perfiles = (this._perfiles || []).filter(p => p.id !== pf.id);
+    this.setState(st => ({
+      audExtra: [{ f: this.ahora(), u: this.me().short, a: 'Usuario eliminado', c: '—', p: '—', r: u.nombre + ' · ' + u.mail, ip: '—' }].concat(st.audExtra),
+      toast: { kind: 'ok', t: 'Usuario eliminado', d: u.nombre + ' (' + u.mail + ') ya no existe en el sistema.' }
+    }));
+    await this.refrescar().catch(() => { });
   }
 
   abrirPwAdmin(u) {
@@ -8802,13 +8829,16 @@ class Component extends DCLogic {
       nombre: u, mail: this.mailDe(u), rol: 'Usuario',
       clientes: cs.length + ' clientes · ' + cs.slice(0, 2).join(', ') + (cs.length > 2 ? ' y ' + (cs.length - 2) + ' más' : ''),
       acceso: u === 'Julieta' ? '04/09/2026 11:02' : '—', est: 'Activo'
+    })), (this._perfiles || []).filter(p => !this.esPoderAdmin(p.rol) && !p.activo && !this.CARTERA.some(([u]) => u === p.nombre)).map(p => ({
+      nombre: p.nombre, mail: p.email, rol: 'Usuario', clientes: '0 clientes', acceso: '—', est: 'Inactivo'
     }))).map(u => {
       const pf = this.perfilDeMail(u.mail), est = pf && !pf.activo ? 'Inactivo' : u.est;
       return Object.assign({}, u, {
         est, st: E[est], rb: E[u.rol],
         pw: () => this.abrirPwAdmin(u),
         suspTxt: est === 'Activo' ? 'Suspender' : 'Reactivar', suspCol: est === 'Activo' ? '#B3261E' : '#2E7D5B',
-        susp: () => this.suspenderUsuario(u)
+        susp: () => this.suspenderUsuario(u),
+        elim: () => this.eliminarUsuario(u)
       });
     });
     const pa = s.pwAdmin;
