@@ -559,7 +559,7 @@ input,select,textarea,button{font-family:'Open Sans',system-ui,sans-serif}
 <td style="padding:10px 14px;border-bottom:1px solid #E3E8EE;text-align:right;white-space:nowrap">
 <div style="display:inline-flex;gap:8px">
 <span onClick="{{ u.pw }}" style="font:600 12.5px 'Open Sans';color:#2F80B7;cursor:pointer">Contraseña</span>
-<span onClick="{{ openConfirm }}" style="font:600 12.5px 'Open Sans';color:#B3261E;cursor:pointer">Suspender</span>
+<span onClick="{{ u.susp }}" style="font:600 12.5px 'Open Sans';color:{{ u.suspCol }};cursor:pointer">{{ u.suspTxt }}</span>
 </div>
 </td>
 </tr>
@@ -3148,6 +3148,33 @@ class Component extends DCLogic {
       screen: 'login', loginErr: true,
       loginErrTxt: 'El acceso rápido está desactivado. Ingresá con tu mail y contraseña.'
     });
+  }
+
+  perfilDeMail(mail) {
+    const m = String(mail || '').trim().toLowerCase();
+    return (this._perfiles || []).find(p => String(p.email || '').toLowerCase() === m) || null;
+  }
+
+  // Suspender / reactivar: cambia perfiles.activo. Un usuario suspendido no puede entrar y la base no le muestra datos (es_activo()).
+  async suspenderUsuario(u) {
+    const sb = this.sb(), s = this.state;
+    if (!sb || !this._user || s.role !== 'admin') return;
+    const pf = this.perfilDeMail(u.mail);
+    if (!pf || !pf.id) return this.setState({ toast: { kind: 'warn', t: 'Sin cuenta en el sistema', d: u.nombre + ' (' + u.mail + ') no tiene un usuario creado: no hay nada que suspender.' } });
+    if (pf.id === this._user.id) return this.setState({ toast: { kind: 'warn', t: 'No podés suspender tu propio usuario', d: 'Pedile a otro administrador que lo haga.' } });
+    const activar = !pf.activo;
+    if (!window.confirm(activar
+      ? '¿Reactivar a ' + u.nombre + ' (' + u.mail + ')?\n\nVuelve a poder entrar con su contraseña.'
+      : '¿Suspender a ' + u.nombre + ' (' + u.mail + ')?\n\nNo va a poder entrar ni ver datos hasta que lo reactives. Sus clientes siguen asignados.')) return;
+    const { data, error } = await sb.from('perfiles').update({ activo: activar }).eq('id', pf.id).select('id');
+    if (error || !data || !data.length) {
+      return this.setState({ toast: { kind: 'err', t: 'No se pudo ' + (activar ? 'reactivar' : 'suspender') + ' a ' + u.nombre, d: error ? String(error.message || error) : 'La base no permitió el cambio (hace falta ser administrador).' } });
+    }
+    this._perfiles = (this._perfiles || []).map(p => (p.id === pf.id ? Object.assign({}, p, { activo: activar }) : p));
+    this.setState(st => ({
+      audExtra: [{ f: this.ahora(), u: this.me().short, a: activar ? 'Usuario reactivado' : 'Usuario suspendido', c: '—', p: '—', r: u.nombre + ' · ' + u.mail, ip: '—' }].concat(st.audExtra),
+      toast: { kind: 'ok', t: activar ? 'Usuario reactivado' : 'Usuario suspendido', d: u.nombre + (activar ? ' ya puede volver a entrar.' : ' ya no puede entrar ni ver datos.') }
+    }));
   }
 
   abrirPwAdmin(u) {
@@ -8769,16 +8796,21 @@ class Component extends DCLogic {
 
     const usuarios = [
       { nombre: 'Daniela', mail: this.mailDe('Daniela'), rol: 'Administrador', clientes: 'Todos (' + clientes.length + ')', acceso: '04/09/2026 14:20', est: 'Activo' }
-    ].concat((this._perfiles || []).filter(p => this.esPoderAdmin(p.rol) && p.activo && p.nombre !== 'Administrador' && p.nombre !== 'Daniela').map(p => ({
+    ].concat((this._perfiles || []).filter(p => this.esPoderAdmin(p.rol) && p.nombre !== 'Administrador' && p.nombre !== 'Daniela').map(p => ({
       nombre: p.nombre, mail: p.email, rol: this.rolNombre(p.rol), clientes: 'Todos (' + clientes.length + ')', acceso: '—', est: 'Activo'
     })), this.CARTERA.map(([u, cs]) => ({
       nombre: u, mail: this.mailDe(u), rol: 'Usuario',
       clientes: cs.length + ' clientes · ' + cs.slice(0, 2).join(', ') + (cs.length > 2 ? ' y ' + (cs.length - 2) + ' más' : ''),
       acceso: u === 'Julieta' ? '04/09/2026 11:02' : '—', est: 'Activo'
-    }))).map(u => Object.assign({}, u, {
-      st: E[u.est], rb: E[u.rol],
-      pw: () => this.abrirPwAdmin(u)
-    }));
+    }))).map(u => {
+      const pf = this.perfilDeMail(u.mail), est = pf && !pf.activo ? 'Inactivo' : u.est;
+      return Object.assign({}, u, {
+        est, st: E[est], rb: E[u.rol],
+        pw: () => this.abrirPwAdmin(u),
+        suspTxt: est === 'Activo' ? 'Suspender' : 'Reactivar', suspCol: est === 'Activo' ? '#B3261E' : '#2E7D5B',
+        susp: () => this.suspenderUsuario(u)
+      });
+    });
     const pa = s.pwAdmin;
 
     const cliTabsDef = [['resumen', 'Resumen'], ['liquidaciones', 'Liquidaciones'], ['cruces', 'Cruces'], ['config', 'Configuración']];
