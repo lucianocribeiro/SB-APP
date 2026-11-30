@@ -474,6 +474,15 @@ input,select,textarea,button{font-family:'Open Sans',system-ui,sans-serif}
 <span onClick="{{ a.quitar }}" title="Quitar" style="visibility:{{ a.xv }};font:600 16px/1 'Open Sans';color:#9AA9B7;cursor:pointer;text-align:center" style-hover="color:#B3261E">×</span>
 </sc-for>
 </div>
+<sc-if value="{{ c.telsTit }}"><div style="font:600 10.5px/1 'Open Sans';letter-spacing:.06em;text-transform:uppercase;color:#9AA9B7;margin:14px 0 8px">Teléfonos <span style="text-transform:none;letter-spacing:0;font-weight:400">(opcional)</span></div></sc-if>
+<div style="display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr) 24px;gap:7px 12px;align-items:center;max-width:820px">
+<sc-for list="{{ c.tels }}" as="a" hint-placeholder-count="2">
+<sc-if value="{{ a.ed }}"><input value="{{ a.cod }}" onChange="{{ a.set }}" placeholder="{{ a.ph }}" type="tel" style="width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #E3E8EE;border-radius:6px;font:400 13px 'Open Sans';color:#1B2733;background:#fff;font-variant-numeric:tabular-nums"></sc-if>
+<sc-if value="{{ a.ver }}"><div style="font:600 13px 'Open Sans';color:#1B2733;font-variant-numeric:tabular-nums;overflow-wrap:anywhere">{{ a.cod }}</div></sc-if>
+<div style="font:400 13px/1.35 'Open Sans';color:{{ a.dc }}">{{ a.desc }}</div>
+<span onClick="{{ a.quitar }}" title="Quitar" style="visibility:{{ a.xv }};font:600 16px/1 'Open Sans';color:#9AA9B7;cursor:pointer;text-align:center" style-hover="color:#B3261E">×</span>
+</sc-for>
+</div>
 </div>
 </sc-if>
 </div>
@@ -5408,6 +5417,12 @@ class Component extends DCLogic {
     return this.prorrModo((o && o.cli) || this.liqCli());
   }
 
+  // Teléfono de contacto: dígitos con espacios, guiones, paréntesis o + adelante; entre 6 y 15 dígitos.
+  telValido(t) {
+    const x = String(t || '').trim(), n = x.replace(/\D/g, '').length;
+    return /^\+?[\d\s().-]+$/.test(x) && n >= 6 && n <= 15;
+  }
+
   // Mails de contacto del cliente (varios): quedan los que tienen formato de mail válido.
   mailsBlasco(t) {
     const todos = (Array.isArray(t) ? t : String(t || '').split(/[,;\s]+/)).map(x => String(x || '').trim().toLowerCase()).filter(Boolean);
@@ -5592,6 +5607,8 @@ class Component extends DCLogic {
     const v = this.iibbValida(iibb, jur);
     if (!v.ok) return warn('Revisá Ingresos Brutos', v.t);
     const ml = this.mailsBlasco(d.mails);
+    const tels = [...new Set((d.tels || []).map(x => String(x || '').trim()).filter(Boolean))], telMal = tels.filter(x => !this.telValido(x));
+    if (telMal.length) return warn('Teléfono inválido', telMal.join(', ') + ' no es un teléfono válido.');
     if (ml.fuera.length) return warn('Mail inválido', ml.fuera.join(', ') + ' no es un mail válido.');
     const cond = this.COND_IVA.includes(d.cond) ? d.cond : '—', prorr = this.PRORR_OPTS.some(o => o.v === d.prorr) ? d.prorr : 'general';
     const est = d.est === 'Inactivo' ? 'Inactivo' : 'Activo';
@@ -5604,7 +5621,7 @@ class Component extends DCLogic {
       if (cuitF !== antes && sb && this._user) { const r = await sb.from('clientes').update({ cuit: cp.d ? cuitF : null }).eq('nombre', R); if (r.error) throw r.error; }
       this.setState(st => ({ cliFiscal: this.lsSet('myiva.cliFiscal', Object.assign({}, st.cliFiscal, { [R]: Object.assign({ per: '—' }, st.cliFiscal[R], { cuit: cuitF, cond }) })) }));
       const prev = (this.state.cliFicha || {})[R] || {};
-      await this.guardarFicha(Object.assign({}, this.state.cliFicha, { [R]: Object.assign({}, prev, { cierre: d.cierre, cond, prorr, act: acts, iibb, jur, mails: ml.ok, estado: est }) }));
+      await this.guardarFicha(Object.assign({}, this.state.cliFicha, { [R]: Object.assign({}, prev, { cierre: d.cierre, cond, prorr, act: acts, iibb, jur, mails: ml.ok, tels, estado: est }) }));
       if (((this.state.cliSistema || {})[R] || 'Bejerman') !== d.sis) await this.guardarSistema(R, d.sis, true);
       if (this.duenoDe(R) !== (d.usr || '')) this.cartMover(R, d.usr || null);
       const me = this.me();
@@ -8658,10 +8675,10 @@ class Component extends DCLogic {
       const cd = String(f.cuit || '').replace(/\D/g, ''), cuit = cd.length === 11 ? this.cuitFmt(cd) : (f.cuit || '—');
       const cond = this.condEf(rz) !== '—' ? this.condEf(rz) : (f.cond || '—'), iibb = this.iibbDe(rz), jurG = this.jurisDe(rz);
       const sis = (s.cliSistema || {})[rz] || 'Bejerman', prorr = this.prorrModo(rz), usr = owner[rz] || '', est = this.estadoDe(rz);
-      const actsL = (fi.act || []).map(String), mailsL = (fi.mails || []).map(String), hayNaes = Object.keys(s.naes || {}).length > 0;
+      const actsL = (fi.act || []).map(String), mailsL = (fi.mails || []).map(String), telsL = (fi.tels || []).map(String), hayNaes = Object.keys(s.naes || {}).length > 0;
       // Borrador de edición (null = sólo lectura). V = lo que se muestra: el borrador o lo guardado.
       const dr = (s.cliEdit || {})[rz], ed = !!dr;
-      const V = ed ? dr : { rz, cuit, cierre, sis, usr, est, cond, prorr, iibb, jur: jurG, acts: actsL, mails: mailsL };
+      const V = ed ? dr : { rz, cuit, cierre, sis, usr, est, cond, prorr, iibb, jur: jurG, acts: actsL, mails: mailsL, tels: telsL };
       const jur = V.jur, tipo = V.iibb;
       const set = ['rz', 'cuit', 'cierre', 'sis', 'usr', 'est', 'cond', 'prorr', 'iibb'].reduce((o, k) => Object.assign(o, { [k]: (e) => { const v = e.target.value; this.cliBorrador(rz, () => ({ [k]: v })); } }), {});
       const ab = s.cliAb || {}, kAb = (x) => rz + '|' + x;
@@ -8678,6 +8695,7 @@ class Component extends DCLogic {
       });
       const acts = filas('acts', actsL, (cod) => { const c = String(cod || '').replace(/\D/g, ''), d = c ? this.actDesc(c) : ''; return { txt: !c ? (ed ? 'Escribí el código y aparece la actividad' : '') : (d || (hayNaes ? 'No existe en el nomenclador NAES' : 'Sin nomenclador NAES cargado')), col: !c ? '#9AA9B7' : (d ? '#1B2733' : '#B3261E') }; });
       const mails = filas('mails', mailsL, (m) => { const t = String(m || '').trim(); return { txt: !t ? (ed ? 'Escribí un mail y se agrega otra fila' : '') : (this.mailsBlasco(t).ok.length ? '' : 'No es un mail válido'), col: t ? '#B3261E' : '#9AA9B7' }; });
+      const tels = filas('tels', telsL, (t) => { const x = String(t || '').trim(); return { txt: !x ? (ed ? 'Escribí un teléfono y se agrega otra fila' : '') : (this.telValido(x) ? '' : 'No es un teléfono válido'), col: x ? '#B3261E' : '#9AA9B7' }; });
       const iv = this.iibbValida(tipo, jur);
       const sec = (x, t) => ({ t, ico: abre(x) ? '−' : '+', bg: abre(x) ? '#F7F9FB' : '#fff', toggle: togg(x), tip: (abre(x) ? 'Ocultar ' : 'Ver ') + t });
       // IVA: saldos de 1er y 2do párrafo del último período liquidado (se pisan cuando se liquida uno nuevo).
@@ -8688,7 +8706,7 @@ class Component extends DCLogic {
       const saldo1 = sdUlt ? saldoTag(sdUlt.s1) : sinLiq, saldo2 = sdUlt ? saldoTag(sdUlt.s2) : sinLiq;
       return { rz, cuit, cond, per, cierre, sis, prorr, iibb, users: owner[rz] || 'Pendiente de asignación', usrFg: owner[rz] ? '#1B2733' : '#B7791F', est, st: E[est],
         ed, ver: !ed, d: V, set, bd: ed ? '#14395C' : '#E3E8EE', sh: ed ? '0 0 0 3px rgba(20,57,92,.08)' : 'none',
-        editar: () => this.cliEditar(rz, { rz, cuit: cuit === '—' ? '' : cuit, cierre, sis, usr, est, cond, prorr, iibb, jur: jurG.slice(), acts: actsL.slice(), mails: mailsL.slice() }),
+        editar: () => this.cliEditar(rz, { rz, cuit: cuit === '—' ? '' : cuit, cierre, sis, usr, est, cond, prorr, iibb, jur: jurG.slice(), acts: actsL.slice(), mails: mailsL.slice(), tels: telsL.slice() }),
         cancelar: () => this.cliCancelar(rz), guardar: () => this.cliGuardar(rz),
         gTxt: dr && dr.busy ? 'Guardando…' : 'Guardar', gOp: dr && dr.busy ? .6 : 1,
         condTxt: cond === '—' ? 'Sin definir' : cond, prorrTxt: this.prorrModoLbl(prorr), iibbTxt: iibb === '—' ? 'Sin definir' : iibb,
@@ -8698,7 +8716,7 @@ class Component extends DCLogic {
         jurVal: iv.ok ? '' : iv.t,
         jurTxt: jur.length ? jur.map(c => c + ' - ' + nomJ(c)).join(' · ') : 'Ninguna tildada. Tocá «Editar» para elegirlas.',
         jurs: this.JURIS.map(([k, n]) => { const on = jur.includes(k); return { l: k + ' - ' + n, on, fg: on ? '#14395C' : '#1B2733', bg: on ? '#EEF3F8' : 'transparent', toggle: (e) => this.cliJur(rz, k, e.target.checked) }; }),
-        acts, sinActs: !ed && !actsL.length, mails, sinMails: !ed && !mailsL.length, mailsTit: ed || mailsL.length > 0,
+        acts, sinActs: !ed && !actsL.length, mails, sinMails: !ed && !mailsL.length && !telsL.length, mailsTit: ed || mailsL.length > 0, tels, telsTit: ed || telsL.length > 0,
         actHint: hayNaes ? 'Escribí el código NAES: la descripción sale sola del nomenclador (no se edita). Con × se quita la actividad.' : 'Para ver las descripciones cargá el nomenclador NAES con «Importar tabla de clientes» (hoja NAES).',
         abAct: abre('act'), abIva: abre('iva'), abIibb: abre('iibb'), abMail: abre('mail'),
         sAct: sec('act', 'Actividades'), sIva: sec('iva', 'IVA'), sIibb: sec('iibb', 'Ingresos Brutos'), sMail: sec('mail', 'Contacto') };
