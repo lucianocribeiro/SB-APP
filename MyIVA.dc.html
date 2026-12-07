@@ -1312,6 +1312,7 @@ input,select,textarea,button{font-family:'Open Sans',system-ui,sans-serif}
 <div style="font:400 13.5px/1.5 'Open Sans';color:#5A6B7B;margin-top:4px">{{ histScope }} · Para rectificar un período, iniciá una nueva liquidación: se genera la siguiente secuencia (hasta 9 rectificativas).</div>
 </div>
 <div style="display:flex;gap:9px">
+<label title="Carga en el historial las liquidaciones de un papel de trabajo en Excel (por ejemplo, meses liquidados antes de usar la app)" style="padding:9px 14px;background:#fff;color:#14395C;border:1px solid #D5DEE7;border-radius:6px;font:600 13px 'Open Sans';cursor:pointer;display:inline-block" style-hover="border-color:#14395C">Importar papel de trabajo<input type="file" accept=".xlsx,.xls" onChange="{{ liqImpArchivo }}" style="display:none"></label>
 <button onClick="{{ histExport }}" title="Exporta a Excel los períodos seleccionados de un único cliente" style="padding:9px 14px;background:#fff;color:#14395C;border:1px solid #D5DEE7;border-radius:6px;font:600 13px 'Open Sans';cursor:pointer" style-hover="border-color:#14395C">{{ histSelLabel }}</button>
 <button onClick="{{ go.liqNueva }}" style="padding:9px 14px;background:#14395C;color:#fff;border:1px solid #14395C;border-radius:6px;font:600 13px 'Open Sans';cursor:pointer" style-hover="background:#0E2A45">Nueva liquidación</button>
 </div>
@@ -2382,6 +2383,31 @@ input,select,textarea,button{font-family:'Open Sans',system-ui,sans-serif}
 </div>
 </sc-if>
 
+<sc-if value="{{ liqImpOn }}">
+<div onClick="{{ liqImpCerrar }}" style="position:fixed;inset:0;background:rgba(27,39,51,.42);z-index:60"></div>
+<div style="position:fixed;top:5vh;left:50%;transform:translateX(-50%);width:820px;max-width:94vw;max-height:90vh;background:#fff;z-index:61;border-radius:8px;display:flex;flex-direction:column;box-shadow:0 8px 30px rgba(27,39,51,.25)">
+<div style="padding:16px 20px;border-bottom:1px solid #E3E8EE">
+<div style="font:600 17px 'Open Sans'">Importar papel de trabajo</div>
+<div style="font:400 12.5px/1.5 'Open Sans';color:#5A6B7B;margin-top:3px">{{ liqImpSub }}</div>
+<div style="display:flex;align-items:center;gap:10px;margin-top:12px"><span style="font:600 11px/1 'Open Sans';letter-spacing:.05em;text-transform:uppercase;color:#5A6B7B">Cliente</span>
+<select value="{{ liqImpCli }}" onChange="{{ liqImpCliSet }}" style="flex:1;padding:8px 11px;border:1px solid {{ liqImpCliBd }};border-radius:6px;font:400 13px 'Open Sans';background:#fff"><option value="">Elegí el cliente…</option><sc-for list="{{ liqImpCliOpts }}" as="o" hint-placeholder-count="7"><option value="{{ o.v }}">{{ o.v }}</option></sc-for></select></div>
+</div>
+<div style="flex:1;overflow:auto;padding:6px 20px 14px">
+<div style="display:grid;grid-template-columns:90px 50px 1fr 1fr 1fr 1fr 1.3fr;gap:10px;padding:9px 0;border-bottom:1px solid #E3E8EE;font:600 11px/1.2 'Open Sans';letter-spacing:.04em;text-transform:uppercase;color:#5A6B7B"><span>Período</span><span>Sec.</span><span style="text-align:right">Débito</span><span style="text-align:right">Crédito</span><span style="text-align:right">Saldo 1°</span><span style="text-align:right">Saldo 2°</span><span>Estado</span></div>
+<sc-for list="{{ liqImpFilas }}" as="f" hint-placeholder-count="12">
+<div style="display:grid;grid-template-columns:90px 50px 1fr 1fr 1fr 1fr 1.3fr;gap:10px;padding:7px 0;border-bottom:1px solid #F1F4F7;font:400 12.5px/1.4 'Open Sans';font-variant-numeric:tabular-nums;color:{{ f.fg }}">
+<span style="font-weight:600">{{ f.per }}</span><span>{{ f.seq }}</span><span style="text-align:right">{{ f.df }}</span><span style="text-align:right">{{ f.cf }}</span><span style="text-align:right">{{ f.s1 }}</span><span style="text-align:right">{{ f.s2 }}</span><span style="color:{{ f.ec }}">{{ f.est }}</span>
+</div>
+</sc-for>
+</div>
+<div style="padding:14px 20px;border-top:1px solid #E3E8EE;display:flex;gap:10px;justify-content:flex-end;align-items:center">
+<span style="font:400 12px/1.4 'Open Sans';color:#5A6B7B;margin-right:auto">Quedan como Borrador. Los períodos que ya están en el historial no se tocan.</span>
+<button onClick="{{ liqImpCerrar }}" style="padding:9px 14px;background:#fff;color:#14395C;border:1px solid #D5DEE7;border-radius:6px;font:600 13px 'Open Sans';cursor:pointer">Cancelar</button>
+<button onClick="{{ liqImpAplicar }}" style="padding:9px 14px;background:#14395C;color:#fff;border:1px solid #14395C;border-radius:6px;font:600 13px 'Open Sans';cursor:pointer;opacity:{{ liqImpOp }}" style-hover="background:#0E2A45">{{ liqImpBtn }}</button>
+</div>
+</div>
+</sc-if>
+
 <sc-if value="{{ pwAdminOn }}">
 <div onClick="{{ closeAll }}" style="position:fixed;inset:0;background:rgba(27,39,51,.42);z-index:60"></div>
 <div style="position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:440px;max-width:94vw;background:#fff;border-radius:6px;z-index:61;box-shadow:0 8px 28px rgba(27,39,51,.2)">
@@ -2816,7 +2842,7 @@ class Component extends DCLogic {
     apoc: this.apocInit(), apocRun: false, apocQ: '', venc: this.vencConHistoria(this.lsGet('myiva.venc', null)), vencAnio: null, vencAniosExtra: [],
     up: { ventas: 'empty', aflMenos: 'empty', aflMas: 'empty', emitidos: 'empty', recibidos: 'empty', percep: 'empty', aduana: 'empty', ivadig: 'empty', respaldo: 'empty' },
     real: {}, upErr: {}, upBusy: {},
-    asign: {}, nc: { rz: '', cuit: '', cierre: '31/12', cond: '—', prorr: 'general', mails: '', sis: 'Bejerman', persona: '', act: '', iibb: '' }, naes: this.lsGet('myiva.naes', {}), cliImp: null, cliSistema: this.lsGet('myiva.cliSistema', {}), cliFiscal: this.lsGet('myiva.cliFiscal', {}), cliFicha: this.lsGet('myiva.cliFicha', {}), fichaCli: null, ncEdit: null, ncGuardando: false,
+    asign: {}, nc: { rz: '', cuit: '', cierre: '31/12', cond: '—', prorr: 'general', mails: '', sis: 'Bejerman', persona: '', act: '', iibb: '' }, naes: this.lsGet('myiva.naes', {}), cliImp: null, liqImp: null, cliSistema: this.lsGet('myiva.cliSistema', {}), cliFiscal: this.lsGet('myiva.cliFiscal', {}), cliFicha: this.lsGet('myiva.cliFicha', {}), fichaCli: null, ncEdit: null, ncGuardando: false,
     cliSel: { 'CAZATUR SA': 1, 'DACKET SA': 1 }, inv: { nombre: '', mail: '', rol: 'empleado', cs: {}, busy: false, err: '' }
   };
 
@@ -5864,6 +5890,133 @@ class Component extends DCLogic {
     } catch (err) {
       this.setState({ cliImp: Object.assign({}, this.state.cliImp, { aplicando: false }), toast: { kind: 'err', t: 'No se pudo actualizar', d: String(err && err.message || err) + '. Lo que ya se guardó queda; podés volver a importar la tabla.' } });
     }
+  }
+
+  // ===== Importar liquidaciones desde un papel de trabajo (Excel con la hoja "Periodo | Secuencia | …") =====
+  // Sirve para cargar meses liquidados fuera de la app (p. ej. el papel V2 de NOVALUX que armó Juli) y que se vean en el historial,
+  // en la ficha del cliente y entren en el acumulado del ejercicio. Se arma el detalle (det) desde las columnas, así el papel
+  // de trabajo exportado y el prorrateo de la app dan lo mismo que el Excel. Los saldos se guardan tal cual vienen.
+  leerPapelTrabajo(bytes, X) {
+    const nk = (t) => String(t == null ? '' : t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/,/g, '.').replace(/\s+/g, ' ').trim();
+    const wb = X.read(bytes, { type: 'array', cellDates: true });
+    let aoa = null;
+    for (const sn of wb.SheetNames) {
+      const a = X.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: true, defval: '' });
+      if (a.length && nk(a[0][0]) === 'periodo' && a[0].some(h => nk(h) === 'total credito fiscal')) { aoa = a; break; }
+    }
+    if (!aoa) throw new Error('No encontré la hoja del papel de trabajo (primera columna «Periodo» y una columna «Total Crédito Fiscal»).');
+    const col = {};
+    aoa[0].forEach((h, i) => { const k = nk(h); if (k && col[k] === undefined) col[k] = i; });
+    const p2 = (n) => String(n).padStart(2, '0');
+    const perDe = (v) => {
+      if (v instanceof Date) { const d = new Date(v.getTime() + 12 * 3600e3); return p2(d.getMonth() + 1) + '/' + d.getFullYear(); }
+      if (typeof v === 'number' && v > 20000 && v < 80000) { const d = new Date(Date.UTC(1899, 11, 30) + v * 864e5); return p2(d.getUTCMonth() + 1) + '/' + d.getUTCFullYear(); }
+      const m = String(v || '').trim().match(/^(\d{1,2})[\/-](\d{4})$/) || String(v || '').trim().match(/^\d{1,2}[\/-](\d{1,2})[\/-](\d{4})$/);
+      return m ? p2(m[1]) + '/' + m[2] : null;
+    };
+    const out = [];
+    let ant = null;
+    aoa.slice(1).forEach(fila => {
+      const g = (...hs) => { for (const h of hs) { const i = col[nk(h)]; if (i !== undefined) { const v = fila[i]; return typeof v === 'number' ? Math.round(v * 100) / 100 : (this.ajNum(v) || 0); } } return 0; };
+      if (nk(fila[0]) === 'saldo anterior') { ant = { s1: g('Saldo 1 Párrafo'), s2: g('Saldo 2 Párrafo') }; return; }
+      const per = perDe(fila[0]);
+      if (!per) return;
+      const seq = Number(fila[col['secuencia']]) || 0;
+      const vNc = { n21: g('NC Ventas Neto 21%'), n105: g('NC Ventas Neto 10.5%'), n27: g('NC Ventas Neto 27%'), i21: g('CF NC Ventas 21%'), i105: g('CF NC Ventas 10.5%'), i27: g('CF NC Ventas 27%') };
+      const det = {
+        v: { n21: g('Venta Neta 21%'), n105: g('Venta Neta 10.5%'), n27: g('Venta Neta 27%'), i21: g('Débito Ventas 21%'), i105: g('Débito Ventas 10.5%'), i27: g('Débito Ventas 27%'),
+          exe: g('V - Exenta'), ngr: g('V - No gravada'), nal: g('V - No alcanzada'), exp: g('V - Exportac.'), iin: g('V - Impuestos Internos'), piibb: g('V - Percep. IIBB'),
+          piva: g('V - Percep. IVA'), potr: g('V - Otras percep.'), oreg: g('V - Regímenes especiales') },
+        c: { n21: g('Compras Neto 21%'), n105: g('Compras Neto 10.5%'), n27: g('Compras Neto 27%'), i21: g('IVA CF 21%'), i105: g('IVA CF 10.5%'), i27: g('IVA CF 27%'),
+          ngr: g('Compras No Gravadas'), mono: g('Compras Monotributo') },
+        vNc, cNc: { n21: g('Neto NC Compras'), i21: g('Débito NC Compras') },
+        vL: { A: { q: 0, neto: g('Ventas Netas Fact. A'), iva: g('Débito Fact. A') }, B: { q: 0, neto: g('Ventas Netas Fact. B'), iva: g('Débito Fact. B') } },
+        perc: g('Percepciones'), ret: g('Retenciones'), prorr: 'general'
+      };
+      const aj = { df: g('Ajuste al Débito Fiscal'), cf21: g('Ajuste IVA CF 21%'), cf105: g('Ajuste IVA CF 10.5%'), cf27: g('Ajuste IVA CF 27%'), ret: 0, perc: 0 };
+      aj.cf = Math.round((aj.cf21 + aj.cf105 + aj.cf27 + g('Ajuste al Crédito Fiscal')) * 100) / 100;
+      const n = { df: g('Total Débito Fiscal'), cf: g('Total Crédito Fiscal'), rp: Math.round((det.perc + det.ret) * 100) / 100,
+        s1: g('Saldo 1 Párrafo'), s2: g('Saldo 2 Párrafo'), regs: 0,
+        ali: { a21: det.v.i21, a105: det.v.i105, a27: det.v.i27, det, prorr: 'general', aj, importado: true } };
+      if (ant) Object.assign(n, { a1: ant.s1, a2: ant.s2 });
+      ant = { s1: n.s1, s2: n.s2 };
+      out.push({ per, seq, n });
+    });
+    if (!out.length) throw new Error('La hoja no tiene períodos.');
+    return out;
+  }
+
+  async importarLiqArchivo(e) {
+    const f = e && e.target && e.target.files && e.target.files[0];
+    if (e && e.target) e.target.value = '';
+    if (!f) return;
+    try {
+      const X = await this.xlsxLib();
+      const filas = this.leerPapelTrabajo(new Uint8Array(await f.arrayBuffer()), X);
+      // Cliente: el nombre del archivo es «CLIENTE - IVA …» (así lo exporta la app).
+      const nk = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const pre = nk(f.name.replace(/\s+-\s+IVA[\s\S]*$/i, '').replace(/\.xlsx?$/i, ''));
+      const clis = this.liqImpClientes(), cli = clis.find(c => nk(c) === pre) || clis.find(c => pre && (nk(c).indexOf(pre) === 0 || pre.indexOf(nk(c)) === 0)) || '';
+      this.setState({ liqImp: { archivo: f.name, filas, cli } });
+    } catch (err) {
+      this.setState({ toast: { kind: 'err', t: 'No se pudo leer el papel de trabajo', d: String(err && err.message || err) } });
+    }
+  }
+
+  liqImpClientes() {
+    const s = this.state, set = new Set();
+    (this.CARTERA || []).forEach(([, cs]) => cs.forEach(c => set.add(c)));
+    (s.cartPend || []).forEach(c => set.add(c));
+    Object.keys(s.cliFicha || {}).forEach(c => set.add(c));
+    return [...set].sort((a, b) => a.localeCompare(b, 'es'));
+  }
+
+  // Liquidación vigente (no eliminada) de ese cliente, período y secuencia.
+  liqImpExiste(cli, per, seq) {
+    const bor = this.state.ddjjBorradas || {};
+    return this.baseRows().some(r => r.cliente === cli && r.per === per && Number(r.seq) === Number(seq) && r.df !== '—' && !bor[r.cliente + '|' + r.per + '|' + r.seq + '|' + r.fecha]);
+  }
+
+  async aplicarImportLiq() {
+    const imp = this.state.liqImp;
+    if (!imp || imp.aplicando) return;
+    if (!imp.cli) return this.setState({ toast: { kind: 'warn', t: 'Elegí el cliente', d: 'Indicá a qué cliente pertenecen las liquidaciones del archivo.' } });
+    const sb = this.sb();
+    if (!sb || !this._user) return this.setState({ toast: { kind: 'warn', t: 'Ingresá con tu usuario', d: 'Para guardar en el historial hay que entrar con mail y contraseña.' } });
+    const nuevas = imp.filas.filter(x => !this.liqImpExiste(imp.cli, x.per, x.seq));
+    if (!nuevas.length) return this.setState({ liqImp: null, toast: { kind: 'info', t: 'No hay nada para cargar', d: 'Todos los períodos del archivo ya están en el historial de ' + imp.cli + '.' } });
+    const me = this.me(), fecha = this.ahora();
+    const filas = nuevas.map(x => ({
+      id: imp.cli + '|' + x.per + '|' + x.seq + '|' + fecha, cliente: imp.cli, per: x.per, seq: x.seq, fecha, fechaHora: fecha, user: me.short,
+      eg: [], n: Object.assign({}, x.n, { ali: Object.assign({}, x.n.ali, { importado: imp.archivo }) })
+    }));
+    this.setState({ liqImp: Object.assign({}, imp, { aplicando: true }) });
+    const error = await this.liqsSubir(filas.map(r => this.liqFilaDb(r, 'Borrador', false)));
+    if (error) return this.setState({ liqImp: Object.assign({}, this.state.liqImp, { aplicando: false }), toast: { kind: 'err', t: 'No se guardaron las liquidaciones', d: String(error.message || error) } });
+    const txt = filas.length + (filas.length === 1 ? ' liquidación' : ' liquidaciones') + ' (' + filas.map(r => r.per).join(', ') + ')';
+    this.setState(st => ({
+      liqImp: null,
+      audExtra: [{ f: fecha, u: me.short, a: 'Liquidaciones importadas', c: imp.cli, p: filas.map(r => r.per).join(', '), r: imp.archivo, ip: '—' }].concat(st.audExtra),
+      toast: { kind: 'ok', t: 'Liquidaciones cargadas en el historial', d: imp.cli + ' · ' + txt + '.' }
+    }));
+    await this.refrescar();
+  }
+
+  liqImpVals() {
+    const imp = this.state.liqImp, m = (v) => this.ars(v || 0);
+    if (!imp) return { liqImpOn: false, liqImpSub: '', liqImpCli: '', liqImpCliBd: '#E3E8EE', liqImpCliOpts: [], liqImpFilas: [], liqImpBtn: '', liqImpOp: 1 };
+    const filas = imp.filas.map(x => {
+      const ya = imp.cli && this.liqImpExiste(imp.cli, x.per, x.seq);
+      return { per: x.per, seq: x.seq, df: m(x.n.df), cf: m(x.n.cf), s1: m(x.n.s1), s2: m(x.n.s2), est: ya ? 'Ya está en el historial · no se toca' : 'Se carga', ec: ya ? '#9AA9B7' : '#2E7D5B', fg: ya ? '#9AA9B7' : '#1B2733' };
+    });
+    const n = filas.filter(f => f.est === 'Se carga').length;
+    return {
+      liqImpOn: true, liqImpCli: imp.cli, liqImpCliBd: imp.cli ? '#E3E8EE' : '#B7791F',
+      liqImpSub: imp.archivo + ' · ' + filas.length + (filas.length === 1 ? ' período' : ' períodos') + '. Se guardan débito, crédito (con el detalle por alícuota y los ajustes), retenciones, percepciones y los saldos tal como están en el Excel.',
+      liqImpCliOpts: this.liqImpClientes().map(v => ({ v })), liqImpFilas: filas,
+      liqImpBtn: imp.aplicando ? 'Guardando…' : (imp.cli ? (n ? 'Cargar ' + n + (n === 1 ? ' liquidación' : ' liquidaciones') : 'Nada para cargar') : 'Elegí el cliente'),
+      liqImpOp: imp.aplicando || !imp.cli || !n ? 0.55 : 1
+    };
   }
 
   async guardarSistema(rz, sis, silencioso) {
@@ -9831,6 +9984,11 @@ class Component extends DCLogic {
         });
       },
       histExport: () => exportar(histPick),
+      ...this.liqImpVals(),
+      liqImpArchivo: (e) => this.importarLiqArchivo(e),
+      liqImpCliSet: (e) => { const v = e.target.value; this.setState(st => ({ liqImp: st.liqImp && Object.assign({}, st.liqImp, { cli: v }) })); },
+      liqImpCerrar: () => { if (!(this.state.liqImp || {}).aplicando) this.setState({ liqImp: null }); },
+      liqImpAplicar: () => this.aplicarImportLiq(),
       histVacio: histVis.length === 0, histSeqActivo: histFiltrando,
       histPaginas: false, histSigFg: '#9AA9B7',
       histVacioTxt: histFiltrando ? 'No hay liquidaciones con esos filtros.' : 'Todavía no hay liquidaciones registradas.',
