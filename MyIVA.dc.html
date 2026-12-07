@@ -5270,7 +5270,7 @@ class Component extends DCLogic {
     return { tc, letra: m ? m[1] : (/EXPORTACION|EXTERIOR/.test(d) ? 'E' : '') };
   }
 
-  // Tabla de equivalencias de comprobantes (Tabla comprobantes 2.0, Kairos / Estudio Blasco): código de ARCA en
+  // Tabla de equivalencias de comprobantes (Tabla comprobantes 2.0, Kairos / Estudio Blasco; la columna IDEA va en tipoLibro): código de ARCA en
   // Mis Comprobantes → tipo y letra como lo registra Bejerman (columna C, el formato principal). Los que no están acá
   // se deducen de la descripción de ARCA (tipoDesc).
   ARCA_BEJ = '1:FC A|2:ND A|3:NC A|4:FC A|6:FC B|7:ND B|8:NC B|9:FC B|11:FC C|12:ND C|13:NC C|15:FC C|'
@@ -5312,6 +5312,12 @@ class Component extends DCLogic {
     else if (/^LIQUIDO PRODUCTO|^LIQUIDACION|^LIQ$/.test(tf) || t === 'LIQ') t = t === 'LIQ' || /^LIQUIDACION/.test(tf) ? 'FC' : 'LQ';
     else if (/^RECIBO|^REC$/.test(tf) || t === 'REC') t = 'FC';
     else if (/^DESPACHO/.test(tf)) t = 'DI';
+    // Columna IDEA de la Tabla comprobantes 2.0 (IDEA 2 SA, sistema de Zambrana): TKFC = tique factura (≡ factura misma letra),
+    // TKNC / TKND = tique nota de crédito / débito, LLP = cuenta de venta y líquido producto (ARCA 60 / 61).
+    else if (t === 'TKFC') t = 'TK';
+    else if (t === 'TKNC') t = 'NC';
+    else if (t === 'TKND') t = 'ND';
+    else if (t === 'LLP') t = 'LQ';
     const m = t.match(/^([A-Z]{2})\s*([ABCMET])$/);
     if (m && !l) { t = m[1]; l = m[2]; }
     // FCC / NDC / NCC (Bejerman) y FCE / NCE / NDE (Catedral MiPyME / exterior): se normalizan al TC de Bejerman.
@@ -5420,7 +5426,7 @@ class Component extends DCLogic {
   // Cómo se computa el crédito fiscal (ficha / columna Prorrateo). Default: régimen general.
   // no = Computa 0 % (Zagar / Fabialva); full = Computa 100 % (Clamaco); general = Novalux / resto.
   // Versión de front (para confirmar que el navegador no tiene HTML cacheado).
-  APP_BUILD = '2026-12-07a';
+  APP_BUILD = '2026-12-07b';
 
   PRORR_OPTS = [
     { v: 'general', l: 'Régimen general' },
